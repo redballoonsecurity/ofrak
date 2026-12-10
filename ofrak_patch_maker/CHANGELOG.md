@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased](https://github.com/redballoonsecurity/ofrak/tree/master)
 
+### Added
+- GNURX (GCC for Renesas RX) 14.2.0.202607 toolchain, with RXv1/RXv2/RXv3 support, in the amd64 and arm64 Docker images
+- GNURX: big-endian data (`-mbig-endian-data`, RX MDE = big endian) with a big-endian `ArchInfo`: explicit `elf32-rx-be` output for the Renesas section merge, executables linked with the non-swapping `elf32-rx-be-ns` target so code segments are extracted in instruction order, and code segments keep their real length (rx-elf-ld pads big-endian code sections to whole words)
+
 ### Fixed
 - Patchmaker: prevent emission of NEON instructions (aarch64) ([#742](https://github.com/redballoonsecurity/ofrak/pull/742))
 

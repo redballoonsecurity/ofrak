@@ -252,10 +252,12 @@ def _unpack_code_region(code_region, flat_api):
         .getDefaultAddressSpace()
         .getAddress(hex(code_region["virtual_address"]))
     )
+    # Inclusive end: a region may end at the top of the address space (e.g. RX reset vector at
+    # 0xFFFFFFFC), where the exclusive end address does not exist.
     end_address = (
         flat_api.getAddressFactory()
         .getDefaultAddressSpace()
-        .getAddress(hex(code_region["virtual_address"] + code_region["size"]))
+        .getAddress(hex(code_region["virtual_address"] + code_region["size"] - 1))
     )
     func = flat_api.getFunctionAt(start_address)
     if func is None:
@@ -263,7 +265,7 @@ def _unpack_code_region(code_region, flat_api):
         if func is None:
             return functions
 
-    while func is not None and end_address.compareTo(func.getEntryPoint()) > 0:
+    while func is not None and end_address.compareTo(func.getEntryPoint()) >= 0:
         virtual_address = _parse_offset(func.getEntryPoint())
         start = _parse_offset(func.getEntryPoint())
         end, _ = _get_last_address(func, flat_api)

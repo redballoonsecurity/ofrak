@@ -20,6 +20,7 @@ class InstructionSet(Enum):
     :ivar M68K: Motorola 68K
     :ivar AVR: Atmel AVR
     :ivar SPARC: SPARC
+    :ivar RX: Renesas RX
     """
 
     ARM = "arm"
@@ -31,6 +32,7 @@ class InstructionSet(Enum):
     M68K = "68000"
     AVR = "avr"
     SPARC = "sparc"
+    RX = "rx"
 
 
 class SubInstructionSet(Enum):
@@ -89,6 +91,10 @@ class SubInstructionSet(Enum):
     AVRXMEGA7 = "avrxmega7"
     AVRTINY = "avrtiny"
     AVR1 = "avr1"  # assembler only
+    # Renesas RX
+    RXv1 = "rxv1"
+    RXv2 = "rxv2"
+    RXv3 = "rxv3"
 
 
 class InstructionSetMode(Enum):

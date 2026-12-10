@@ -24,6 +24,13 @@ RUN mkdir -p /opt/rbs && \
     rm -f ghidra_11.3.2_PUBLIC_20250415.zip && \
     mv ghidra_11.3.2_PUBLIC/ /opt/rbs/ghidra_11.3.2_PUBLIC
 
+# Renesas RX processor module (RXv1/RXv2/RXv3, little- and big-endian data)
+# https://github.com/redballoonsecurity/rx-proc-ghidra/releases/tag/v0.2.1
+RUN cd /tmp && \
+    wget https://github.com/redballoonsecurity/rx-proc-ghidra/releases/download/v0.2.1/ghidra_11.3.2_PUBLIC_20261210_rx-proc-ghidra.zip --show-progress --progress=bar:force:noscroll && \
+    unzip -q ghidra_11.3.2_PUBLIC_20261210_rx-proc-ghidra.zip -d /opt/rbs/ghidra_11.3.2_PUBLIC/Ghidra/Extensions && \
+    rm -f ghidra_11.3.2_PUBLIC_20261210_rx-proc-ghidra.zip
+
 ENV GHIDRA_INSTALL_DIR=/opt/rbs/ghidra_11.3.2_PUBLIC/
 # Install PyGhidra
 RUN python3 -m pip install jpype1~=1.6.0 && \
