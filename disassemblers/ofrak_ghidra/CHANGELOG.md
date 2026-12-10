@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Added
 - Add OFRAK requirements, requirement to test mapping, test specifications ([#656](https://github.com/redballoonsecurity/ofrak/pull/656))
+- Renesas RX processor module ([rx-proc-ghidra](https://github.com/redballoonsecurity/rx-proc-ghidra) v0.2.1) in the Docker image: `RX:LE:32` and `RX:BE:32` languages for RXv2 and RXv3
 
 ### Changed
 - Minor update to OFRAK Community License, add OFRAK Pro License ([#478](https://github.com/redballoonsecurity/ofrak/pull/478))

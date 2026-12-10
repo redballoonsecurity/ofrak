@@ -177,3 +177,16 @@ RUN if [ "$TARGETARCH" = "amd64" ]; then \
       && tar -C /opt/rbs/toolchain/ -xJf bcc-2.0.7-gcc-linux64.tar.xz \
       && rm bcc-2.0.7-gcc-linux64.tar.xz; \
 fi
+
+# GNURX (GCC for Renesas RX) 14.2.0.202607, built from the Renesas GNURX sources
+RUN if [ "$TARGETARCH" = "amd64" ]; then \
+    cd /tmp && \
+    wget https://github.com/paulnoalhyt/renesas-rx-toolchain/releases/download/gnurx-14.2.0.202607-1/gcc-14.2.0.202607-gnurx-elf-x86_64-linux.tar.xz --show-progress --progress=bar:force:noscroll && \
+    tar xf gcc-14.2.0.202607-gnurx-elf-x86_64-linux.tar.xz -C /opt/rbs/toolchain && \
+    rm -rf gcc-14.2.0.202607-gnurx-elf-x86_64-linux.tar.xz; \
+elif [ "$TARGETARCH" = "arm64" ]; then \
+    cd /tmp && \
+    wget https://github.com/paulnoalhyt/renesas-rx-toolchain/releases/download/gnurx-14.2.0.202607-1/gcc-14.2.0.202607-gnurx-elf-aarch64-linux.tar.xz --show-progress --progress=bar:force:noscroll && \
+    tar xf gcc-14.2.0.202607-gnurx-elf-aarch64-linux.tar.xz -C /opt/rbs/toolchain && \
+    rm -rf gcc-14.2.0.202607-gnurx-elf-aarch64-linux.tar.xz; \
+fi;
