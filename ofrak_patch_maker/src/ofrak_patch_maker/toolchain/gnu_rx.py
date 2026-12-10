@@ -232,7 +232,9 @@ class GNURX_14_Toolchain(Abstract_GNU_Toolchain):
             trimmed.append(segment)
         return tuple(trimmed)
 
-    def get_bin_file_symbols(self, executable_path: str) -> Dict[str, Tuple[int, LinkableSymbolType]]:
+    def get_bin_file_symbols(
+        self, executable_path: str
+    ) -> Dict[str, Tuple[int, LinkableSymbolType]]:
         return {
             name: value
             for name, value in super().get_bin_file_symbols(executable_path).items()

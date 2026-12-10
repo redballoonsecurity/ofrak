@@ -181,9 +181,7 @@ def test_target_overrides(tmp_path):
     toolchain.compile(
         os.path.join(CURRENT_DIRECTORY, "example_1", "hello_world.c"), [], str(tmp_path)
     )
-    toolchain.assemble(
-        os.path.join(CURRENT_DIRECTORY, "example_2", "bom.rx.S"), [], str(tmp_path)
-    )
+    toolchain.assemble(os.path.join(CURRENT_DIRECTORY, "example_2", "bom.rx.S"), [], str(tmp_path))
 
 
 @pytest.mark.parametrize("hard_float", [False, True])
@@ -297,8 +295,7 @@ def test_executable_byte_order(toolchain_under_test: ToolchainUnderTest):
     )
     # FEM segments are named after the BOM: .rbs_byte_order_text, .rbs_byte_order_rodata
     injected = {
-        segment.segment_name.rsplit("_", 1)[-1]: data
-        for segment, data in _segments_and_data(fem)
+        segment.segment_name.rsplit("_", 1)[-1]: data for segment, data in _segments_and_data(fem)
     }
 
     assert injected["text"][: len(CODE_BYTES)] == CODE_BYTES
