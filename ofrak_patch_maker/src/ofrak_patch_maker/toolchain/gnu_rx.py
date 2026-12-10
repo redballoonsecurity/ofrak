@@ -197,8 +197,8 @@ class GNURX_14_Toolchain(Abstract_GNU_Toolchain):
     def _big_endian(self) -> bool:
         return self._processor.endianness is Endianness.BIG_ENDIAN
 
+    @staticmethod
     def ld_generate_section(
-        self,
         object_path: str,
         segment_name: str,
         memory_region_name: str,
@@ -208,13 +208,13 @@ class GNURX_14_Toolchain(Abstract_GNU_Toolchain):
         rx-elf-ld pads every code section of a big-endian executable to a multiple of 4 bytes
         (elf32-rx.c, rx_final_link), with zeros. Code patched into the middle of existing code
         would overwrite up to 3 bytes of the following instruction, so mark where the section
-        contents end; get_bin_file_segments restores the real length.
+        contents end; get_bin_file_segments restores the real length of big-endian executables.
+        The marker is also added for little endian (a static method has no endianness), where it
+        is not used; get_bin_file_symbols hides it in both cases.
         """
-        section = super().ld_generate_section(
+        section = Abstract_GNU_Toolchain.ld_generate_section(
             object_path, segment_name, memory_region_name, segment_is_bss
         )
-        if not self._big_endian:
-            return section
         output_section = section.split()[0]
         head, tail = section.rsplit("\n    }", 1)
         return f'{head}\n        "{_SECTION_END_SYMBOL_PREFIX}{output_section}" = .;\n    }}{tail}'
