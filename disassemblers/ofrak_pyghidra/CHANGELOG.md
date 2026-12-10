@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 - Add detailed logging output and progress indicators to standalone analysis script ([#672](https://github.com/redballoonsecurity/ofrak/pull/672))
 
 ### Fixed
+- Standalone analysis: treat a code region's end address as inclusive, so a region ending at the top of the address space (e.g. the RX reset vector at `0xFFFFFFFC`) can be analyzed
 - Handle PowerPC instructions with an undefined VLE context value ([#757](https://github.com/redballoonsecurity/ofrak/pull/757))
 - Fix Ghidra and pyghidra CodeRegion unpacker to take into account the base address that ghidra sets for PIE executables.([#627](https://github.com/redballoonsecurity/ofrak/pull/627))
 - Fix auto discovery of `PyGhidraDecompilationAnalyzer` ([#650](https://github.com/redballoonsecurity/ofrak/pull/650))
