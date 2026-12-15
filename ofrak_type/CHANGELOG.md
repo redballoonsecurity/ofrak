@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 ## [Unreleased](https://github.com/redballoonsecurity/ofrak/tree/master)
 
 ### Added
-- `InstructionSet.RX` and `SubInstructionSet.RXv1`/`RXv2`/`RXv3` for Renesas RX
+- `InstructionSet.RX` and `SubInstructionSet.RXv1`/`RXv2`/`RXv3` for Renesas RX ([#769](https://github.com/redballoonsecurity/ofrak/pull/769))
 
 ## [2.3.0](https://github.com/redballoonsecurity/ofrak/compare/ofrak-type-v2.2.0...ofrak-type-v2.3.0) - 2025-10-03
 
