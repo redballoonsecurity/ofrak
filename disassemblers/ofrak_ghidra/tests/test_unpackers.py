@@ -11,7 +11,10 @@ from typing import Tuple, Dict
 import pytest
 
 from ofrak import OFRAKContext
+from ofrak_type import BitWidth, Endianness, InstructionSet, SubInstructionSet
 from ofrak_type.architecture import InstructionSetMode
+from ofrak.core.architecture import ProgramAttributes
+from ofrak_ghidra.components.blocks.bb_unpacker import _asm_fixups
 from ofrak.core.instruction import Instruction
 from ofrak.resource import Resource
 from ofrak.core.code_region import CodeRegion
@@ -159,3 +162,36 @@ async def test_PIE_code_regions(program_resource):
     assert code_regions[2].virtual_address == 0x101040 and code_regions[2].size == 0x8
     assert code_regions[3].virtual_address == 0x101050 and code_regions[3].size == 0x103
     assert code_regions[4].virtual_address == 0x101154 and code_regions[4].size == 0x9
+
+
+RX = ProgramAttributes(
+    InstructionSet.RX, SubInstructionSet.RXv2, BitWidth.BIT_32, Endianness.BIG_ENDIAN, None
+)
+
+
+@pytest.mark.parametrize(
+    "ghidra, expected",
+    [
+        # Register ranges, stack pointer and immediates in GNU assembler syntax
+        (("pushm", "r6,r12"), ("pushm", "r6-r12")),
+        (("popm", "r1,r3"), ("popm", "r1-r3")),
+        (("rtsd", "#0x38,r6,r12"), ("rtsd", "#0x38, r6-r12")),
+        (("rtsd", "#0x8"), ("rtsd", "#0x8")),
+        (("add", "#-0x1c,sp,sp"), ("add", "#-0x1c, r0, r0")),
+        (("mov.l", "0xd0[sp],r1"), ("mov.l", "0xd0[r0], r1")),
+        (("mov.l", "[r4,sp],r1"), ("mov.l", "[r4, r0], r1")),
+        (("mvtc", "#0x1f9d8,usp"), ("mvtc", "#0x1f9d8, usp")),
+        (("cmp", "0x1,r3"), ("cmp", "#0x1, r3")),
+        (("mov.l", "0x40,0x14[r7]"), ("mov.l", "#0x40, 0x14[r7]")),
+        (("mvtipl", "0xe"), ("mvtipl", "#0xe")),
+        (("btst", "0x10,r5"), ("btst", "#0x10, r5")),
+        # Branch targets are addresses, not immediates
+        (("bsr.a", "0xffc1e1c0"), ("bsr.a", "0xffc1e1c0")),
+        (("beq.b", "0xffc00010"), ("beq.b", "0xffc00010")),
+    ],
+)
+def test_rx_asm_fixups(ghidra, expected):
+    """
+    Test that RX instructions from Ghidra are converted to GNU assembler syntax.
+    """
+    assert _asm_fixups(*ghidra, RX) == expected

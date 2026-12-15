@@ -1,6 +1,7 @@
 import asyncio
 import os
 import re
+import string
 from collections import defaultdict
 from typing import Tuple, Dict, Union, List, Iterable
 
@@ -172,6 +173,42 @@ def _asm_fixups(
                 operand = re.sub(r"a([0-7])", r"%A\1", operand)
                 operand = re.sub(r"d([0-7])[bw]?", r"%D\1", operand)
             operands += operand
+    elif program_attrs.isa is InstructionSet.RX:
+        mnemonic = base_mnemonic
+        # Branches, whose bare number operand is the target address, not an immediate
+        branches = {
+            "bra", "bsr", "beq", "bne", "bz", "bnz", "bgeu", "bc", "bltu", "bnc", "bgtu", "bleu",
+            "bpz", "bn", "bge", "blt", "bgt", "ble", "bo", "bno",
+        }  # fmt: skip
+        # The stack pointer as a whole operand or in an indexed operand ("[ri, rb]"); "[sp]" in
+        # "0xd0[sp]" or "[sp].l" is replaced separately
+        sp_operands = {"sp": "r0", "[sp": "[r0", "sp]": "r0]"}
+        operand_list = operands.split(", ")
+        # Register ranges: "pushm r6, r12" -> "pushm r6-r12",
+        # "rtsd #0x38, r6, r12" -> "rtsd #0x38, r6-r12"
+        if mnemonic in ("pushm", "popm"):
+            operand_list = ["-".join(operand_list)]
+        elif mnemonic == "rtsd" and len(operand_list) == 3:
+            operand_list = [operand_list[0], "-".join(operand_list[1:])]
+        # The stack pointer is r0: "add #-0x1c, sp, sp" -> "add #-0x1c, r0, r0"
+        operand_list = [
+            sp_operands.get(operand, operand.replace("[sp]", "[r0]")) for operand in operand_list
+        ]
+        # Immediates have a "#", which Ghidra omits for some: "cmp 0x1, r3" -> "cmp #0x1, r3"
+        if mnemonic.split(".")[0] not in branches:
+            operand_list = [
+                f"#{operand}" if _is_number(operand) else operand for operand in operand_list
+            ]
+        operands = ", ".join(operand_list)
     else:
         mnemonic = base_mnemonic
     return mnemonic, operands
+
+
+def _is_number(operand: str) -> bool:
+    """Whether ``operand`` is a decimal or hexadecimal number, e.g. "12", "0x1c" or "-0x1c"."""
+    digits = operand[1:] if operand.startswith("-") else operand
+    if digits.startswith("0x"):
+        digits = digits[2:]
+        return digits != "" and all(c in string.hexdigits for c in digits)
+    return digits.isdigit()

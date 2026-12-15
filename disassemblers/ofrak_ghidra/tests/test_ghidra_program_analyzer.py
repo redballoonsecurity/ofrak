@@ -20,6 +20,7 @@ from ofrak.core import (
     SegmentInjectorModifierConfig,
 )
 from ofrak.resource import Resource
+from ofrak_ghidra.components.ghidra_analyzer import GhidraProjectAnalyzer
 from ofrak_ghidra.ghidra_model import GhidraProject, GhidraCustomLoadProject
 from ofrak_patch_maker.model import PatchRegionConfig
 from ofrak_patch_maker.patch_maker import PatchMaker
@@ -27,6 +28,7 @@ from ofrak_patch_maker.toolchain.abstract import Toolchain
 from ofrak_patch_maker.toolchain.gnu_aarch64 import GNU_AARCH64_LINUX_10_Toolchain
 from ofrak_patch_maker.toolchain.gnu_arm import GNU_ARM_NONE_EABI_10_2_1_Toolchain
 from ofrak_patch_maker.toolchain.gnu_ppc import GNU_PPC_LINUX_10_Toolchain
+from ofrak_patch_maker.toolchain.gnu_rx import GNURX_14_Toolchain
 from ofrak_patch_maker.toolchain.gnu_vbcc_m68k import VBCC_0_9_GNU_Hybrid_Toolchain
 from ofrak_patch_maker.toolchain.gnu_x64 import GNU_X86_64_LINUX_EABI_10_3_0_Toolchain
 from ofrak_patch_maker.toolchain.model import (
@@ -35,7 +37,14 @@ from ofrak_patch_maker.toolchain.model import (
     BinFileType,
     Segment,
 )
-from ofrak_type import BitWidth, Endianness, InstructionSet, MemoryPermissions, Range
+from ofrak_type import (
+    BitWidth,
+    Endianness,
+    InstructionSet,
+    MemoryPermissions,
+    Range,
+    SubInstructionSet,
+)
 
 
 async def test_ghidra_project_analyzer(hello_world_elf_resource: Resource):
@@ -92,6 +101,20 @@ async def test_ghidra_project_analyzer(hello_world_elf_resource: Resource):
             Endianness.BIG_ENDIAN,
             None,
         ),
+        ProgramAttributes(
+            InstructionSet.RX,
+            None,
+            BitWidth.BIT_32,
+            Endianness.BIG_ENDIAN,
+            None,
+        ),
+        ProgramAttributes(
+            InstructionSet.RX,
+            SubInstructionSet.RXv2,
+            BitWidth.BIT_32,
+            Endianness.LITTLE_ENDIAN,
+            None,
+        ),
     ],
     ids=lambda arch_info: f"{arch_info.isa.name}-{arch_info.bit_width.value}-{arch_info.endianness.value}",
 )
@@ -134,6 +157,29 @@ async def test_ghidra_custom_loader(ofrak_context: OFRAKContext, arch_info: Prog
     assert 2 == len(children)
 
 
+@pytest.mark.parametrize(
+    "sub_isa, endianness, expected",
+    [
+        (None, Endianness.BIG_ENDIAN, "RX:BE:32:RXv3"),
+        (None, Endianness.LITTLE_ENDIAN, "RX:LE:32:RXv3"),
+        (SubInstructionSet.RXv1, Endianness.LITTLE_ENDIAN, "RX:LE:32:RXv2"),
+        (SubInstructionSet.RXv2, Endianness.BIG_ENDIAN, "RX:BE:32:RXv2"),
+        (SubInstructionSet.RXv3, Endianness.BIG_ENDIAN, "RX:BE:32:RXv3"),
+    ],
+)
+def test_rx_processor_id(sub_isa, endianness, expected):
+    """
+    Test the Ghidra language selected for RX programs (rx-proc-ghidra extension languages).
+
+    This test verifies that:
+    - RXv1 and RXv2 programs use the RXv2 language
+    - RXv3 programs, and RX programs without a sub-ISA, use the RXv3 language (a superset)
+    - The data endianness selects the LE or BE language
+    """
+    arch_info = ProgramAttributes(InstructionSet.RX, sub_isa, BitWidth.BIT_32, endianness, None)
+    assert GhidraProjectAnalyzer._arch_info_to_processor_id(None, arch_info) == expected
+
+
 async def _make_dummy_program(resource: Resource, arch_info):
     src = """
     int foo(int x, int y);
@@ -169,6 +215,7 @@ async def _make_dummy_program(resource: Resource, arch_info):
         InstructionSet.M68K: VBCC_0_9_GNU_Hybrid_Toolchain,
         InstructionSet.AARCH64: GNU_AARCH64_LINUX_10_Toolchain,
         InstructionSet.X86: GNU_X86_64_LINUX_EABI_10_3_0_Toolchain,
+        InstructionSet.RX: GNURX_14_Toolchain,
     }
 
     tc = arch_map[arch_info.isa](
@@ -176,7 +223,8 @@ async def _make_dummy_program(resource: Resource, arch_info):
         toolchain_config=ToolchainConfig(
             file_format=BinFileType.ELF,
             force_inlines=True,
-            relocatable=True,
+            # rx-elf-ld has no -pie; the program is linked at a fixed address anyway
+            relocatable=arch_info.isa is not InstructionSet.RX,
             no_std_lib=True,
             no_jump_tables=True,
             no_bss_section=True,
