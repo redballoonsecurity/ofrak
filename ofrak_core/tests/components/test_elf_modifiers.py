@@ -29,6 +29,8 @@ from ofrak.core.elf.model import (
     ElfPointerArraySection,
     ElfVirtualAddress,
     ElfProgramHeader,
+    ElfSectionFlag,
+    ElfSectionType,
 )
 from ofrak.core.elf.modifier import (
     ElfAddStringModifier,
@@ -321,6 +323,91 @@ async def test_lief_add_section_modifier(hello_out: Resource, tmp_path):
     elf_path = tmp_path / "test.elf"
     await hello_out.flush_data_to_disk(elf_path)
     assert segment_exists(elf_path, ".test", content=b"test")
+
+
+async def test_lief_add_section_modifier_progbits(hello_out: Resource, tmp_path):
+    """
+    Tests that the section added by LiefAddSectionModifer has a type (SHT_PROGBITS by default).
+
+    This test verifies that:
+    - The new section is SHT_PROGBITS, not LIEF's default SHT_NULL
+    """
+    config = LiefAddSectionModifierConfig(name=".test", content=b"test", flags=0)
+    await hello_out.run(LiefAddSectionModifer, config=config)
+    elf_path = tmp_path / "test.elf"
+    await hello_out.flush_data_to_disk(elf_path)
+    with open(elf_path, "rb") as f:
+        assert ELFFile(f).get_section_by_name(".test")["sh_type"] == "SHT_PROGBITS"
+
+
+async def test_lief_add_section_modifier_section_type(hello_out: Resource, tmp_path):
+    """
+    Tests adding a section of a given type with LIEF.
+
+    This test verifies that:
+    - The new section has the requested section type
+    """
+    config = LiefAddSectionModifierConfig(
+        name=".test", content=b"test", flags=0, section_type=ElfSectionType.NOTE
+    )
+    await hello_out.run(LiefAddSectionModifer, config=config)
+    elf_path = tmp_path / "test.elf"
+    await hello_out.flush_data_to_disk(elf_path)
+    with open(elf_path, "rb") as f:
+        assert ELFFile(f).get_section_by_name(".test")["sh_type"] == "SHT_NOTE"
+
+
+async def test_lief_add_section_modifier_not_loaded(hello_out: Resource, tmp_path):
+    """
+    Tests adding a section header only (no program header), at a given address, with LIEF.
+
+    This test verifies that:
+    - The new section has the requested address, alignment, flags and content
+    - No program header is added, and the PT_LOAD segments are unchanged (LIEF may still rebuild
+      the dynamic table of a dynamically linked binary)
+    - The existing loaded (SHF_ALLOC) sections keep their addresses
+    """
+    original_path = tmp_path / "original.elf"
+    await hello_out.flush_data_to_disk(original_path)
+    content = b"\xff" * 0x1000
+    flags = ElfSectionFlag.ALLOC.value | ElfSectionFlag.EXECINSTR.value
+    config = LiefAddSectionModifierConfig(
+        name=".test",
+        content=content,
+        flags=flags,
+        virtual_address=0x700000,
+        alignment=0x10,
+        loaded=False,
+    )
+    await hello_out.run(LiefAddSectionModifer, config=config)
+    modified_path = tmp_path / "modified.elf"
+    await hello_out.flush_data_to_disk(modified_path)
+
+    with open(original_path, "rb") as f_original, open(modified_path, "rb") as f_modified:
+        original, modified = ELFFile(f_original), ELFFile(f_modified)
+        section = modified.get_section_by_name(".test")
+        assert section["sh_type"] == "SHT_PROGBITS"
+        assert (section["sh_addr"], section["sh_addralign"], section["sh_flags"]) == (
+            0x700000,
+            0x10,
+            flags,
+        )
+        assert section.data() == content
+        assert modified.num_segments() == original.num_segments()
+
+        def load_segments(elf: ELFFile):
+            return [dict(s.header) for s in elf.iter_segments() if s["p_type"] == "PT_LOAD"]
+
+        assert load_segments(modified) == load_segments(original)
+
+        def loaded_section_addresses(elf: ELFFile):
+            return {
+                s.name: s["sh_addr"]
+                for s in elf.iter_sections()
+                if s["sh_flags"] & ElfSectionFlag.ALLOC.value and s.name != ".test"
+            }
+
+        assert loaded_section_addresses(modified) == loaded_section_addresses(original)
 
 
 async def test_lief_remove_section_modifier(hello_out: Resource, tmp_path):
