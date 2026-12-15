@@ -7,7 +7,7 @@ import tempfile312 as tempfile
 from ofrak.component.modifier import Modifier
 from ofrak.model.component_model import ComponentConfig
 from ofrak.resource import Resource
-from ofrak.core.elf.model import Elf
+from ofrak.core.elf.model import Elf, ElfSectionType
 from ofrak_type.range import Range
 
 
@@ -92,9 +92,26 @@ class LiefAddSegmentModifier(Modifier[LiefAddSegmentConfig]):
 
 @dataclass
 class LiefAddSectionModifierConfig(ComponentConfig):
+    """
+    Config for the [LiefAddSectionModifer][ofrak.core.elf.lief_modifier.LiefAddSectionModifer].
+
+    :ivar name: name of the new section
+    :ivar content: contents of the new section
+    :ivar flags: section flags (`sh_flags`)
+    :ivar section_type: section type (`sh_type`). LIEF defaults to SHT_PROGBITS if not set.
+    :ivar virtual_address: virtual address of the section (`sh_addr`); chosen by LIEF if not set
+    :ivar alignment: alignment of the section (`sh_addralign`); LIEF's default if not set
+    :ivar loaded: also map the section in a new PT_LOAD segment (LIEF's default). Set to `False` to
+    add the section header only.
+    """
+
     name: str
     content: bytes
     flags: int
+    section_type: Optional[ElfSectionType] = None
+    virtual_address: Optional[int] = None
+    alignment: Optional[int] = None
+    loaded: bool = True
 
 
 class LiefAddSectionModifer(Modifier[LiefAddSectionModifierConfig]):
@@ -113,11 +130,19 @@ class LiefAddSectionModifer(Modifier[LiefAddSectionModifierConfig]):
         binary: Optional[lief.Binary] = lief.parse(await resource.get_data())
         if not binary or not isinstance(binary, lief.ELF.Binary):
             raise ValueError("Lief failed parsing binary.")
-        section: lief.ELF.Section = lief.ELF.Section()
-        section.name = config.name
+        if config.section_type is None:
+            section = lief.ELF.Section(config.name)
+        else:
+            section = lief.ELF.Section(
+                config.name, lief.ELF.Section.TYPE(config.section_type.value)
+            )
         section.content = memoryview(bytearray(config.content))
         section.flags = config.flags
-        binary.add(section)
+        if config.virtual_address is not None:
+            section.virtual_address = config.virtual_address
+        if config.alignment is not None:
+            section.alignment = config.alignment
+        binary.add(section, loaded=config.loaded)
 
         with tempfile.NamedTemporaryFile(delete_on_close=False) as temp_file:
             temp_file.close()
