@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 - Add LZ4 compression format unpackers and packers with support for all frame types (modern, legacy, skippable) ([#661](https://github.com/redballoonsecurity/ofrak/pull/661))
 - Add missing component docstrings and improve existing docstrings ([#654](https://github.com/redballoonsecurity/ofrak/pull/654))
 - Add YAFFS2 filesystem support ([#739](https://github.com/redballoonsecurity/ofrak/pull/739))
+- Add `SegmentInjectorModifierRX`, which injects PatchMaker segments into Renesas RX programs and writes code in the big-endian data memory layout (32-bit instruction words byte-reversed) ([#769](https://github.com/redballoonsecurity/ofrak/pull/769))
 - Add `section_type`, `virtual_address`, `alignment` and `loaded` options to `LiefAddSectionModifierConfig`: `loaded=False` adds a section header without a program header ([#770](https://github.com/redballoonsecurity/ofrak/pull/770))
 
 ### Changed

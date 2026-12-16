@@ -52,8 +52,9 @@ class GNURX_14_Toolchain(Abstract_GNU_Toolchain):
     endian): a big-endian processor builds for MDE = big endian (`-mbig-endian-data`), and the
     executables hold their code in instruction order (the instruction stream at each address), at
     its real length. A big-endian RX memory image stores each instruction word byte-reversed
-    (instruction byte A at address A ^ 3; data is stored as is), so code segments must be written
-    into such an image word-swapped, as whole words that keep the bytes the patch does not cover.
+    (instruction byte A at address A ^ 3; data is stored as is): inject the executables with
+    `ofrak.core.patch_maker.rx_modifiers.SegmentInjectorModifierRX`, which writes code segments in
+    that layout.
     """
 
     binary_file_parsers = [GNU_ELF_Parser()]

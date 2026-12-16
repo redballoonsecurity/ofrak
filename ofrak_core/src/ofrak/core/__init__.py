@@ -11,6 +11,7 @@ from ofrak.core.pe.model import *
 from ofrak.core.patch_maker.linkable_binary import *
 from ofrak.core.patch_maker.linkable_symbol import *
 from ofrak.core.patch_maker.modifiers import *
+from ofrak.core.patch_maker.rx_modifiers import *
 
 from ofrak.core.addressable import *
 from ofrak.core.android_sparse import *
