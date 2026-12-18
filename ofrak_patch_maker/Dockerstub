@@ -55,66 +55,23 @@ elif [ "$TARGETARCH" = "arm64" ]; then \
     rm -rf arm64-gcc-10.3.0-nolibc-x86_64-linux.tar.xz; \
 fi;
 
-#M68k GNU 10 Linux
-RUN cd /tmp && \
-    apt-get update && apt-get install -y gcc g++ git gperf bison flex texinfo help2man make libncurses5-dev python3-dev autoconf automake libtool libtool-bin gawk patch libstdc++6 rsync && rm -rf /var/lib/apt/lists/* && \
-    git clone https://github.com/crosstool-ng/crosstool-ng.git && \
-    cd crosstool-ng/ && \
-    git reset --hard 6d1d61cbcacc7ce4622ef024490e0cb56881614b && \
-    ./bootstrap && \
-    ./configure --enable-local && \
-    make && \
-    ./ct-ng m68k-unknown-linux-gnu && \
-    cp .config .config.bak && \
-    sed /^CT_GCC_V_14/d .config.bak | \
-    sed /^CT_GCC_later_than_14/d | \
-    sed /^CT_GCC_14_or_later/d | \
-    sed /^CT_GCC_later_than_13/d | \
-    sed /^CT_GCC_13_or_later/d | \
-    sed /^CT_GCC_later_than_12/d | \
-    sed /^CT_GCC_12_or_later/d | \
-    sed /^CT_GCC_later_than_11/d | \
-    sed /^CT_GCC_11_or_later/d | \
-    sed /^CT_PREFIX_DIR/d | \
-    sed /^CT_GCC_VERSION/d > .config && \
-    printf '%s\n' \
-      'CT_PREFIX_DIR="/opt/rbs/toolchain/${CT_HOST:+HOST-${CT_HOST}/}${CT_TARGET}"' \
-      'CT_GCC_VERSION="10.5.0"' \
-      'CT_EXPERIMENTAL=y' \
-      'CT_ALLOW_BUILD_AS_ROOT=y' \
-      'CT_ALLOW_BUILD_AS_ROOT_SURE=y' \
-      'CT_LINUX_PATCH_GLOBAL=y' \
-      'CT_BINUTILS_PATCH_GLOBAL=y' \
-      'CT_GLIBC_PATCH_GLOBAL=y' \
-      'CT_GLIBC_ENABLE_WERROR=y' \
-      'CT_GCC_PATCH_GLOBAL=y' \
-      'CT_GCC_V_10=y' \
-      'CT_GCC_14_or_older=y' \
-      'CT_GCC_older_than_14=y' \
-      'CT_GCC_13_or_older=y' \
-      'CT_GCC_older_than_13=y' \
-      'CT_GCC_12_or_older=y' \
-      'CT_GCC_older_than_12=y' \
-      'CT_GCC_11_or_older=y' \
-      'CT_GCC_older_than_11=y' \
-      'CT_CC_LANG_OTHERS=""' \
-      'CT_GETTEXT_PATCH_GLOBAL=y' \
-      'CT_GMP_PATCH_GLOBAL=y' \
-      'CT_ISL_PATCH_GLOBAL=y' \
-      'CT_LIBICONV_PATCH_GLOBAL=y' \
-      'CT_MPC_PATCH_GLOBAL=y' \
-      'CT_MPFR_PATCH_GLOBAL=y' \
-      'CT_NCURSES_PATCH_GLOBAL=y' \
-      'CT_ZLIB_PATCH_GLOBAL=y' \
-      'CT_ZSTD_PATCH_GLOBAL=y' \
-      >> .config && \
-    ./ct-ng build CT_JOBS=`nproc` \
-      | sed 's/.*\r//g' && \
-    cd /tmp && rm -rf crosstool-ng
+# M68k GNU 10 Linux (m68k-unknown-linux-gnu, GCC 10.5.0), built with crosstool-NG
+RUN if [ "$TARGETARCH" = "amd64" ]; then \
+    cd /tmp && \
+    wget https://github.com/redballoonsecurity/m68k-gnu-toolchain/releases/download/m68k-gcc-10.5.0-1/m68k-unknown-linux-gnu-gcc-10.5.0-x86_64-linux.tar.xz --show-progress --progress=bar:force:noscroll && \
+    tar xf m68k-unknown-linux-gnu-gcc-10.5.0-x86_64-linux.tar.xz -C /opt/rbs/toolchain && \
+    rm -rf m68k-unknown-linux-gnu-gcc-10.5.0-x86_64-linux.tar.xz; \
+elif [ "$TARGETARCH" = "arm64" ]; then \
+    cd /tmp && \
+    wget https://github.com/redballoonsecurity/m68k-gnu-toolchain/releases/download/m68k-gcc-10.5.0-1/m68k-unknown-linux-gnu-gcc-10.5.0-aarch64-linux.tar.xz --show-progress --progress=bar:force:noscroll && \
+    tar xf m68k-unknown-linux-gnu-gcc-10.5.0-aarch64-linux.tar.xz -C /opt/rbs/toolchain && \
+    rm -rf m68k-unknown-linux-gnu-gcc-10.5.0-aarch64-linux.tar.xz; \
+fi;
 
 #M68k VBCC
 COPY ${PACKAGE_PATH}/vendor/ /tmp/vendor
-RUN cd /tmp/vendor && \
+RUN apt-get update && apt-get install -y gcc make && rm -rf /var/lib/apt/lists/* && \
+    cd /tmp/vendor && \
     mkdir -p /opt/rbs/toolchain/vbcc_0_9/bin/ && \
     mkdir -p /opt/rbs/toolchain/vbcc_0_9/config/ && \
     tar -xvf vbcc0_9h.tar.gz && \
