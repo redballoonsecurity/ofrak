@@ -109,6 +109,14 @@ class GNURX_14_Toolchain(Abstract_GNU_Toolchain):
             self._compiler_flags.append("-nofpu")
             self._preprocessor_flags.append("-nofpu")
 
+        # GNURX defaults to -fcommon (upstream GCC defaults to -fno-common since GCC 10): tentative
+        # definitions (`int x;`) would become COMMON symbols, which the PatchMaker linker scripts
+        # do not place.
+        self._compiler_flags.append("-fno-common")
+        # GCC 14 made passing an integer as a pointer an error; keep it a warning, as in the other
+        # GNU toolchains (GCC 10).
+        self._compiler_flags.append("-Wno-error=int-conversion")
+
     @property
     def name(self) -> str:
         return "GNURX_14"
