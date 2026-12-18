@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from tempfile312 import mkdtemp
 import os
-from typing import Dict
+from typing import Dict, Optional
 from xml.etree import ElementTree
 
 from ofrak.component.analyzer import Analyzer
@@ -11,11 +11,13 @@ from ofrak.core.decompilation import DecompilationAnalysis
 from ofrak.core.memory_region import MemoryRegion
 from ofrak.service.data_service_i import DataServiceInterface
 from ofrak.service.resource_service_i import ResourceFilter, ResourceServiceInterface
-from ofrak_type import ArchInfo, Endianness, InstructionSet
+from ofrak_type import ArchInfo, BitWidth, Endianness, InstructionSet, SubInstructionSet
+from ofrak_type.range import Range
 
 
 from ofrak.component.identifier import Identifier
 from ofrak.core.elf.model import Elf
+from ofrak.core.elf.unpacker import ElfUnpacker
 from ofrak.core.ihex import Ihex
 from ofrak.core.pe.model import Pe
 from ofrak.core.program import Program
@@ -136,7 +138,8 @@ class PyGhidraAutoAnalyzer(Analyzer[None, PyGhidraAutoLoadProject]):
             program_attrs = resource.get_attributes(ProgramAttributes)
             language = _arch_info_to_processor_id(program_attrs)
         except NotFoundError:
-            language = None
+            # Ghidra detects everything it needs from the file, except PowerPC VLE
+            language = await _get_ppc_vle_elf_language(resource)
         program_file = os.path.join(tempdir, "program")
         await resource.flush_data_to_disk(program_file, pack=False)
         if config is None:
@@ -337,7 +340,49 @@ class PyGhidraDecompilationAnalyzer(CachedDecompilationAnalyzer):
         return await super().analyze(resource, config)
 
 
+_EM_PPC = 20
+
+
+async def _get_ppc_vle_elf_language(resource: Resource) -> Optional[str]:
+    """
+    Ghidra loads PowerPC VLE ELFs as plain PowerPC, and then disassembles nothing: return the
+    Ghidra PowerPC VLE language for them, or None to let Ghidra detect the language.
+    """
+    if not resource.has_tag(Elf):
+        return None
+    header = await resource.get_data(Range(0, 20))
+    if len(header) < 20 or header[:4] != b"\x7fELF":
+        return None
+    byteorder = "big" if header[5] == 2 else "little"
+    if int.from_bytes(header[18:20], byteorder) != _EM_PPC:
+        return None
+    # No-op if the ELF was already unpacked
+    await resource.run(ElfUnpacker)
+    program_attrs = await resource.analyze(ProgramAttributes)
+    if program_attrs.sub_isa is not SubInstructionSet.PPCVLE:
+        return None
+    return _arch_info_to_processor_id(program_attrs)
+
+
+def _ppc_vle_processor_id(processor: ArchInfo) -> str:
+    # Ghidra only has big endian, 32-bit addressing VLE languages; VLEALT is an alternative
+    # instruction set and not the default.
+    if (
+        processor.endianness is not Endianness.BIG_ENDIAN
+        or processor.bit_width is not BitWidth.BIT_32
+    ):
+        raise ValueError(
+            f"Ghidra only supports 32-bit big endian PowerPC VLE, not {processor.bit_width.value}-bit "
+            f"{processor.endianness.name.lower().replace('_', ' ')}"
+        )
+    return "PowerPC:BE:64:VLE-32addr"
+
+
 def _arch_info_to_processor_id(processor: ArchInfo):
+    if processor.isa is InstructionSet.PPC and processor.sub_isa is SubInstructionSet.PPCVLE:
+        # Ghidra's VLE language is a 64-bit one with 32-bit addressing, so the generic search
+        # below, which matches the bit width, would not find it
+        return _ppc_vle_processor_id(processor)
     families: Dict[InstructionSet, str] = {
         InstructionSet.ARM: "ARM",
         InstructionSet.AARCH64: "AARCH64",

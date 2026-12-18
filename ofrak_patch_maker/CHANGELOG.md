@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased](https://github.com/redballoonsecurity/ofrak/tree/master)
 
+### Added
+- GNU PowerPC VLE (e200) 4.9.4 toolchain, installed in the Docker image on x86_64 and aarch64 hosts from the [ppc-vle-toolchain release](https://github.com/redballoonsecurity/ppc-vle-toolchain/releases/tag/ppcvle-4.9.4-2017.R1-UP2-1). ([#338](https://github.com/redballoonsecurity/ofrak/pull/338))
+
 ### Fixed
 - Patchmaker: prevent emission of NEON instructions (aarch64) ([#742](https://github.com/redballoonsecurity/ofrak/pull/742))
 
