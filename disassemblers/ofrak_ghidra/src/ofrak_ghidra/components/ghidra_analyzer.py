@@ -39,7 +39,7 @@ from ofrak_ghidra.ghidra_model import (
     GhidraCustomLoadProject,
     GhidraAutoLoadProject,
 )
-from ofrak_type import ArchInfo, InstructionSet, Endianness
+from ofrak_type import ArchInfo, InstructionSet, Endianness, SubInstructionSet
 from ofrak.core.elf.model import Elf, ElfHeader, ElfType
 
 LOGGER = logging.getLogger(__name__)
@@ -324,6 +324,14 @@ class GhidraProjectAnalyzer(Analyzer[None, GhidraProject]):
 
     @lru_cache(maxsize=None)
     def _arch_info_to_processor_id(self, processor: ArchInfo):
+        endian = "BE" if processor.endianness is Endianness.BIG_ENDIAN else "LE"
+        if processor.isa is InstructionSet.RX:
+            # The RX languages (rx-proc-ghidra extension) have no default variant: RXv2 decodes RXv1
+            # and RXv2, and RXv3, a superset of both, is the one Ghidra picks for RX ELF files
+            if processor.sub_isa in (SubInstructionSet.RXv1, SubInstructionSet.RXv2):
+                return f"RX:{endian}:32:RXv2"
+            return f"RX:{endian}:32:RXv3"
+
         families: Dict[InstructionSet, str] = {
             InstructionSet.ARM: "ARM",
             InstructionSet.AARCH64: "AARCH64",
@@ -334,7 +342,6 @@ class GhidraProjectAnalyzer(Analyzer[None, GhidraProject]):
         }
         family = families.get(processor.isa)
 
-        endian = "BE" if processor.endianness is Endianness.BIG_ENDIAN else "LE"
         # Ghidra proc IDs are of the form "ISA:endianness:bitWidth:suffix", where the suffix can indicate a specific processor or sub-ISA
         # The goal of the follow code is to identify the best proc ID for the ArchInfo, and we expect to be able to fall back on this default
         partial_proc_id = f"{family}:{endian}:{processor.bit_width.value}"

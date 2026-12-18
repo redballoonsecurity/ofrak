@@ -2,11 +2,12 @@ import logging
 import os
 import hashlib
 import traceback
-from typing import Any, Dict, Optional, Union, List
+from typing import Any, Dict, Optional, Union, List, Tuple
 import pyghidra
 import argparse
 import time
 import re
+import string
 import json
 import logging
 from tempfile312 import mkdtemp
@@ -252,10 +253,12 @@ def _unpack_code_region(code_region, flat_api):
         .getDefaultAddressSpace()
         .getAddress(hex(code_region["virtual_address"]))
     )
+    # Inclusive end: a region may end at the top of the address space (e.g. RX reset vector at
+    # 0xFFFFFFFC), where the exclusive end address does not exist.
     end_address = (
         flat_api.getAddressFactory()
         .getDefaultAddressSpace()
-        .getAddress(hex(code_region["virtual_address"] + code_region["size"]))
+        .getAddress(hex(code_region["virtual_address"] + code_region["size"] - 1))
     )
     func = flat_api.getFunctionAt(start_address)
     if func is None:
@@ -263,7 +266,7 @@ def _unpack_code_region(code_region, flat_api):
         if func is None:
             return functions
 
-    while func is not None and end_address.compareTo(func.getEntryPoint()) > 0:
+    while func is not None and end_address.compareTo(func.getEntryPoint()) >= 0:
         virtual_address = _parse_offset(func.getEntryPoint())
         start = _parse_offset(func.getEntryPoint())
         end, _ = _get_last_address(func, flat_api)
@@ -378,6 +381,7 @@ def _unpack_complex_block(func, flat_api, bb_model, one):
 
 def _unpack_basic_block(block, flat_api, ref_type, one):
     instructions = []
+    processor = str(flat_api.getCurrentProgram().getLanguage().getProcessor())
     address_range = block.getAddressRanges().next()
     start = _parse_offset(address_range.getMinAddress())
     size = int(address_range.getLength())
@@ -445,11 +449,7 @@ def _unpack_basic_block(block, flat_api, ref_type, one):
         size = int(instr_size)
         ops = [op.lower() for op in ops]
         operands = "".join(ops)
-        mnem = str(mnem).lower()
-        mnem = re.sub("cpy", "mov", mnem)
-        operands = re.sub("0x[0]+([0-9])", lambda match: f"0x{match.group(1)}", operands)
-        operands = re.sub(r" \+ -", " - ", operands)
-        operands = re.sub(r",([^\s])", lambda match: f", {match.group(1)}", operands)
+        mnem, operands = _asm_fixups(str(mnem).lower(), operands, processor)
         disasm = f"{mnem} {operands}"
         instructions.append(
             {
@@ -463,6 +463,63 @@ def _unpack_basic_block(block, flat_api, ref_type, one):
         )
         instr = flat_api.getInstructionAfter(instr_offset)
     return instructions
+
+
+def _is_number(operand: str) -> bool:
+    """Whether ``operand`` is a decimal or hexadecimal number, e.g. "12", "0x1c" or "-0x1c"."""
+    digits = operand[1:] if operand.startswith("-") else operand
+    if digits.startswith("0x"):
+        digits = digits[2:]
+        return digits != "" and all(c in string.hexdigits for c in digits)
+    return digits.isdigit()
+
+
+def _asm_fixups(mnemonic: str, operands: str, processor: str) -> Tuple[str, str]:
+    """
+    Fix up an instruction from Ghidra, so that the GNU assembler can assemble it.
+
+    :param mnemonic: lowercase mnemonic from Ghidra
+    :param operands: lowercase operands from Ghidra
+    :param processor: Ghidra processor of the program, e.g. "ARM" or "RX"
+
+    :return: fixed up mnemonic and operands
+    """
+    # Leading zeros of hexadecimal numbers: "0x0001" -> "0x1"
+    operands = re.sub("0x[0]+([0-9])", lambda match: f"0x{match.group(1)}", operands)
+    # Subtraction of a negative offset: "r1 + -0x4" -> "r1 - 0x4"
+    operands = operands.replace(" + -", " - ")
+    # A space after every comma: "r1,r2" -> "r1, r2"
+    operands = operands.replace(", ", ",").replace(",", ", ")
+    if processor == "ARM":
+        # Convert the CPY Ghidra instruction to the more commonly used MOV instruction
+        mnemonic = mnemonic.replace("cpy", "mov")
+    elif processor == "RX":
+        # Branches, whose bare number operand is the target address, not an immediate
+        branches = {
+            "bra", "bsr", "beq", "bne", "bz", "bnz", "bgeu", "bc", "bltu", "bnc", "bgtu", "bleu",
+            "bpz", "bn", "bge", "blt", "bgt", "ble", "bo", "bno",
+        }  # fmt: skip
+        # The stack pointer as a whole operand or in an indexed operand ("[ri, rb]"); "[sp]" in
+        # "0xd0[sp]" or "[sp].l" is replaced separately
+        sp_operands = {"sp": "r0", "[sp": "[r0", "sp]": "r0]"}
+        operand_list = operands.split(", ")
+        # Register ranges: "pushm r6, r12" -> "pushm r6-r12",
+        # "rtsd #0x38, r6, r12" -> "rtsd #0x38, r6-r12"
+        if mnemonic in ("pushm", "popm"):
+            operand_list = ["-".join(operand_list)]
+        elif mnemonic == "rtsd" and len(operand_list) == 3:
+            operand_list = [operand_list[0], "-".join(operand_list[1:])]
+        # The stack pointer is r0: "add #-0x1c, sp, sp" -> "add #-0x1c, r0, r0"
+        operand_list = [
+            sp_operands.get(operand, operand.replace("[sp]", "[r0]")) for operand in operand_list
+        ]
+        # Immediates have a "#", which Ghidra omits for some: "cmp 0x1, r3" -> "cmp #0x1, r3"
+        if mnemonic.split(".")[0] not in branches:
+            operand_list = [
+                f"#{operand}" if _is_number(operand) else operand for operand in operand_list
+            ]
+        operands = ", ".join(operand_list)
+    return mnemonic, operands
 
 
 def _decompile(func, decomp_interface, task_monitor):

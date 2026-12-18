@@ -4,7 +4,7 @@ toolchains and architectures.
 """
 import logging
 import os
-from typing import Type, Tuple
+from typing import Dict, Type, Tuple
 
 import pytest
 
@@ -14,6 +14,7 @@ from ofrak_patch_maker.toolchain.gnu_aarch64 import GNU_AARCH64_LINUX_10_Toolcha
 from ofrak_patch_maker.toolchain.gnu_arm import GNU_ARM_NONE_EABI_10_2_1_Toolchain
 from ofrak_patch_maker.toolchain.gnu_avr import GNU_AVR_5_Toolchain
 from ofrak_patch_maker.toolchain.gnu_ppc import GNU_PPC_LINUX_10_Toolchain
+from ofrak_patch_maker.toolchain.gnu_rx import GNURX_14_Toolchain
 from ofrak_patch_maker.toolchain.gnu_x64 import GNU_X86_64_LINUX_EABI_10_3_0_Toolchain
 from ofrak_patch_maker.toolchain.llvm_12 import LLVM_12_0_1_Toolchain
 from ofrak_patch_maker.toolchain.model import (
@@ -35,12 +36,21 @@ class SymbolParsingTestCase:
 
     @property
     def full_label(self) -> str:
-        return f"{self.base_label}({self.toolchain.__name__}, {self.arch_info.isa.name})"
+        return (
+            f"{self.base_label}({self.toolchain.__name__}, {self.arch_info.isa.name}, "
+            f"{self.arch_info.endianness.name})"
+        )
+
+    @property
+    def symbol_name(self) -> str:
+        # Some C ABIs prefix C symbol names with an underscore
+        return SYMBOL_PREFIXES.get(self.toolchain, "") + SYMBOL_NAME
 
 
 UNRESOLVED = False
 RESOLVED = True
 SYMBOL_NAME = "foo"
+SYMBOL_PREFIXES: Dict[Type[Toolchain], str] = {GNURX_14_Toolchain: "_"}
 
 
 SYMBOL_SOURCES: List[Tuple[str, str, bool]] = [
@@ -107,6 +117,26 @@ TOOLCHAINS_AND_TARGETS = [
         GNU_AARCH64_LINUX_10_Toolchain,
         ArchInfo(InstructionSet.AARCH64, None, BitWidth.BIT_64, Endianness.LITTLE_ENDIAN, None),
     ),
+    (
+        GNURX_14_Toolchain,
+        ArchInfo(
+            InstructionSet.RX,
+            SubInstructionSet.RXv3,
+            BitWidth.BIT_32,
+            Endianness.LITTLE_ENDIAN,
+            None,
+        ),
+    ),
+    (
+        GNURX_14_Toolchain,
+        ArchInfo(
+            InstructionSet.RX,
+            SubInstructionSet.RXv3,
+            BitWidth.BIT_32,
+            Endianness.BIG_ENDIAN,
+            None,
+        ),
+    ),
 ]
 
 
@@ -155,16 +185,17 @@ def test_symbol_parsing(tc: SymbolParsingTestCase, tmpdir):
         [],
     )
 
+    symbol_name = tc.symbol_name
     for obj in bom.object_map.values():
-        if SYMBOL_NAME not in obj.strong_symbols and SYMBOL_NAME not in obj.unresolved_symbols:
+        if symbol_name not in obj.strong_symbols and symbol_name not in obj.unresolved_symbols:
             continue
 
         if tc.expected_to_be_resolved:
-            assert SYMBOL_NAME in obj.strong_symbols, "symbol erroneously un-resolved!"
+            assert symbol_name in obj.strong_symbols, "symbol erroneously un-resolved!"
             return
 
         else:
-            assert SYMBOL_NAME in obj.unresolved_symbols, "symbol erroneously resolved!"
+            assert symbol_name in obj.unresolved_symbols, "symbol erroneously resolved!"
             return
 
-    pytest.fail(f"Expected symbol {SYMBOL_NAME} was not found in object file!")
+    pytest.fail(f"Expected symbol {symbol_name} was not found in object file!")

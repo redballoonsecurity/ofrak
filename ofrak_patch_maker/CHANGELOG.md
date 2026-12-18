@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased](https://github.com/redballoonsecurity/ofrak/tree/master)
 
+### Added
+- GNURX (GCC for Renesas RX) 14.2.0.202607 toolchain, with RXv1/RXv2/RXv3 support, in the amd64 and arm64 Docker images, support for RX big-endian data mode ([#769](https://github.com/redballoonsecurity/ofrak/pull/769))
+
 ### Fixed
 - Patchmaker: prevent emission of NEON instructions (aarch64) ([#742](https://github.com/redballoonsecurity/ofrak/pull/742))
 

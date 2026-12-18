@@ -6,10 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 ## [Unreleased 0.2.0rc7](https://github.com/redballoonsecurity/ofrak/tree/master)
 
 ### Added
+- Renesas RX support: select the RX language for RX programs ([#769](https://github.com/redballoonsecurity/ofrak/pull/769))
 - Add a PyGhidra custom load analyzer to allow for loading programs with a custom layout ([#677](https://github.com/redballoonsecurity/ofrak/pull/677))
 - Add detailed logging output and progress indicators to standalone analysis script ([#672](https://github.com/redballoonsecurity/ofrak/pull/672))
 
 ### Fixed
+- Standalone analysis: apply assembly syntax fixups per processor. Convert RX instructions to GNU assembler syntax ([#769](https://github.com/redballoonsecurity/ofrak/pull/769))
+- Standalone analysis: treat a code region's end address as inclusive, so a region ending at the top of the address space (e.g. the RX reset vector at `0xFFFFFFFC`) can be analyzed ([#769](https://github.com/redballoonsecurity/ofrak/pull/769))
 - Handle PowerPC instructions with an undefined VLE context value ([#757](https://github.com/redballoonsecurity/ofrak/pull/757))
 - Fix Ghidra and pyghidra CodeRegion unpacker to take into account the base address that ghidra sets for PIE executables.([#627](https://github.com/redballoonsecurity/ofrak/pull/627))
 - Fix auto discovery of `PyGhidraDecompilationAnalyzer` ([#650](https://github.com/redballoonsecurity/ofrak/pull/650))

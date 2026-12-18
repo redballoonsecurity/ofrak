@@ -588,7 +588,16 @@ async def test_elf_section_name_analyzer(ofrak_context: OFRAKContext):
     assert test_section_name == analyzed_elf_section.name
 
 
-async def test_elf_program_attributes_analyzer(ofrak_context: OFRAKContext):
+@pytest.mark.parametrize(
+    "e_machine, ei_data, isa, endianness",
+    [
+        (0x28, 1, InstructionSet.ARM, Endianness.LITTLE_ENDIAN),  # EM_ARM, little-endian
+        (0xAD, 2, InstructionSet.RX, Endianness.BIG_ENDIAN),  # EM_RX, big-endian data
+    ],
+)
+async def test_elf_program_attributes_analyzer(
+    ofrak_context: OFRAKContext, e_machine, ei_data, isa, endianness
+):
     """
     Tests ELF program attributes analyzer correctly extracts architecture information.
 
@@ -599,17 +608,17 @@ async def test_elf_program_attributes_analyzer(ofrak_context: OFRAKContext):
     - Program attributes match the expected architecture configuration
     """
     expected_program_attrs = ProgramAttributes(
-        InstructionSet.ARM,
+        isa,
         None,
         BitWidth.BIT_32,
-        Endianness.LITTLE_ENDIAN,
+        endianness,
         None,
     )
     elf_r = await _create_populated_elf(
         ofrak_context,
         ei_class=1,  # 32-bit
-        ei_data=1,  # little-endian
-        e_machine=0x28,
+        ei_data=ei_data,
+        e_machine=e_machine,
     )
 
     analyzed_program_attrs = await elf_r.analyze(ProgramAttributes)

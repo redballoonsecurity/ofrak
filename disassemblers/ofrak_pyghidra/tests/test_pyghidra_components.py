@@ -46,6 +46,7 @@ from ofrak.core import (
 from ofrak_pyghidra.standalone.pyghidra_analysis import (
     unpack,
     decompile_all_functions,
+    _asm_fixups,
     _unpack_basic_block,
 )
 from ofrak import Resource, ResourceFilter, ResourceSort, ResourceAttributeValueFilter
@@ -201,6 +202,47 @@ ARCH_INFO_TEST_CASES = [
         ),
         "AARCH64:LE:64:v8A",
     ),
+    # RX languages come from the rx-proc-ghidra extension; RXv3 (a superset) is the default
+    (
+        ArchInfo(
+            isa=InstructionSet.RX,
+            endianness=Endianness.BIG_ENDIAN,
+            bit_width=BitWidth.BIT_32,
+            processor=None,
+            sub_isa=None,
+        ),
+        "RX:BE:32:RXv3",
+    ),
+    (
+        ArchInfo(
+            isa=InstructionSet.RX,
+            endianness=Endianness.LITTLE_ENDIAN,
+            bit_width=BitWidth.BIT_32,
+            processor=None,
+            sub_isa=SubInstructionSet.RXv1,
+        ),
+        "RX:LE:32:RXv2",
+    ),
+    (
+        ArchInfo(
+            isa=InstructionSet.RX,
+            endianness=Endianness.BIG_ENDIAN,
+            bit_width=BitWidth.BIT_32,
+            processor=None,
+            sub_isa=SubInstructionSet.RXv2,
+        ),
+        "RX:BE:32:RXv2",
+    ),
+    (
+        ArchInfo(
+            isa=InstructionSet.RX,
+            endianness=Endianness.LITTLE_ENDIAN,
+            bit_width=BitWidth.BIT_32,
+            processor=None,
+            sub_isa=SubInstructionSet.RXv3,
+        ),
+        "RX:LE:32:RXv3",
+    ),
 ]
 
 
@@ -316,6 +358,42 @@ def test_arch_info_to_processor_id(arch, expected_processor_id):
     - Endianness and bit width are correctly considered
     """
     assert _arch_info_to_processor_id(arch) == expected_processor_id
+
+
+@pytest.mark.parametrize(
+    "processor, ghidra, expected",
+    [
+        # Generic fixups, for every processor
+        ("x86", ("mov", "rax,0x0001"), ("mov", "rax, 0x1")),
+        ("PowerPC", ("lwz", "r3,0x8(r1 + -0x4)"), ("lwz", "r3, 0x8(r1 - 0x4)")),
+        # CPY is converted to MOV on ARM only
+        ("ARM", ("cpy", "r0, r1"), ("mov", "r0, r1")),
+        ("AARCH64", ("cpyp", "[x0]!, [x1]!, x2!"), ("cpyp", "[x0]!, [x1]!, x2!")),
+        # RX: register ranges, stack pointer and immediates in GNU as syntax
+        ("RX", ("pushm", "r6, r12"), ("pushm", "r6-r12")),
+        ("RX", ("popm", "r1, r3"), ("popm", "r1-r3")),
+        ("RX", ("rtsd", "#0x38, r6, r12"), ("rtsd", "#0x38, r6-r12")),
+        ("RX", ("rtsd", "#0x8"), ("rtsd", "#0x8")),
+        ("RX", ("add", "#-0x1c, sp, sp"), ("add", "#-0x1c, r0, r0")),
+        ("RX", ("mov.l", "0xd0[sp], r1"), ("mov.l", "0xd0[r0], r1")),
+        ("RX", ("mvtc", "#0x1f9d8, usp"), ("mvtc", "#0x1f9d8, usp")),
+        ("RX", ("cmp", "0x1, r3"), ("cmp", "#0x1, r3")),
+        ("RX", ("mov.l", "0x40, 0x14[r7]"), ("mov.l", "#0x40, 0x14[r7]")),
+        ("RX", ("shlr", "0x3, r10, r5"), ("shlr", "#0x3, r10, r5")),
+        ("RX", ("mvtipl", "0xe"), ("mvtipl", "#0xe")),
+        ("RX", ("btst", "0x10, r5"), ("btst", "#0x10, r5")),
+        ("RX", ("mov.l", "[r1, r2], r3"), ("mov.l", "[r1, r2], r3")),
+        # RX branch targets are addresses, not immediates
+        ("RX", ("bsr.a", "0xffc1e1c0"), ("bsr.a", "0xffc1e1c0")),
+        ("RX", ("beq.b", "0xffc00010"), ("beq.b", "0xffc00010")),
+        ("RX", ("bra", "0xffc00010"), ("bra", "0xffc00010")),
+    ],
+)
+def test_asm_fixups(processor, ghidra, expected):
+    """
+    Test that instructions from Ghidra are converted to GNU assembler syntax for each processor.
+    """
+    assert _asm_fixups(*ghidra, processor) == expected
 
 
 def test_unpack_powerpc_basic_block_without_vle_context():
