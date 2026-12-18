@@ -169,6 +169,25 @@ elif [ "$TARGETARCH" = "arm64" ]; then \
     rm -rf arm64-gcc-10.3.0-nolibc-powerpc-linux.tar.xz; \
 fi;
 
+#PPC VLE GNU 4.9.4 (e200, 2017.R1-UP2)
+# Built from the public e200 source package: https://github.com/redballoonsecurity/ppc-vle-toolchain
+RUN PPCVLE_RELEASE=https://github.com/redballoonsecurity/ppc-vle-toolchain/releases/download/ppcvle-4.9.4-2017.R1-UP2-1 && \
+    if [ "$TARGETARCH" = "amd64" ]; then \
+        PPCVLE_TARBALL=gcc-4.9.4-powerpc-eabivle-x86_64-linux.tar.xz && \
+        PPCVLE_SHA256=ed838c7699297a26408dfc464c5b012eb0dc6256cce7220526a5c42b57479b59; \
+    elif [ "$TARGETARCH" = "arm64" ]; then \
+        PPCVLE_TARBALL=gcc-4.9.4-powerpc-eabivle-aarch64-linux.tar.xz && \
+        PPCVLE_SHA256=87d23b7c1229b6e649855f0c5a7d0e8d297d3ec4255577cded2faac8a50622b6; \
+    else \
+        echo "No PPC VLE toolchain for $TARGETARCH" && exit 1; \
+    fi && \
+    cd /tmp && \
+    wget ${PPCVLE_RELEASE}/${PPCVLE_TARBALL} --show-progress --progress=bar:force:noscroll && \
+    echo "${PPCVLE_SHA256}  ${PPCVLE_TARBALL}" | sha256sum -c - && \
+    tar xf ${PPCVLE_TARBALL} -C /opt/rbs/toolchain && \
+    rm -rf ${PPCVLE_TARBALL} && \
+    mv /opt/rbs/toolchain/gcc-4.9.4-powerpc-eabivle /opt/rbs/toolchain/powerpc-eabivle-4_9;
+
 #BCC (GCC) SPARC v8
 RUN if [ "$TARGETARCH" = "amd64" ]; then \
     cd /tmp/ \

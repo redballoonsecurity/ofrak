@@ -5,6 +5,7 @@ Requirements Mapping:
 - REQ1.2
 """
 import os
+import struct
 from tempfile import TemporaryDirectory
 from typing import Dict, Tuple
 import pyghidra
@@ -46,6 +47,7 @@ from ofrak.core import (
 from ofrak_pyghidra.standalone.pyghidra_analysis import (
     unpack,
     decompile_all_functions,
+    _open_program,
     _unpack_basic_block,
 )
 from ofrak import Resource, ResourceFilter, ResourceSort, ResourceAttributeValueFilter
@@ -200,6 +202,17 @@ ARCH_INFO_TEST_CASES = [
             sub_isa=SubInstructionSet.ARMv8A,
         ),
         "AARCH64:LE:64:v8A",
+    ),
+    # Ghidra's only VLE language is 64-bit with 32-bit addressing, so it does not match the bit width
+    (
+        ArchInfo(
+            isa=InstructionSet.PPC,
+            endianness=Endianness.BIG_ENDIAN,
+            bit_width=BitWidth.BIT_32,
+            processor=None,
+            sub_isa=SubInstructionSet.PPCVLE,
+        ),
+        "PowerPC:BE:64:VLE-32addr",
     ),
 ]
 
@@ -580,3 +593,230 @@ async def test_pyghidra_custom_loader(custom_binary_resource):
     decomp_str = decomp_resource.decompilation
     print(decomp_str)
     assert '"tini version 0.19.0"' in decomp_str
+
+
+PPC_VLE_LANGUAGE = "PowerPC:BE:64:VLE-32addr"
+
+# Instructions of tests/assets/vle_fib.elf as disassembled by powerpc-eabivle-objdump, without the
+# se_nop padding at 0x1002a, which is not in any function: (virtual address, size, mnemonic)
+VLE_FIB_INSTRUCTIONS = [
+    (0x10000, 4, "e_addi"),
+    (0x10004, 2, "se_cmpi"),
+    (0x10006, 4, "e_ble"),
+    (0x1000A, 2, "se_li"),
+    (0x1000C, 2, "se_li"),
+    (0x1000E, 2, "se_bmaski"),
+    (0x10010, 4, "e_b"),
+    (0x10014, 2, "se_mr"),
+    (0x10016, 4, "add"),
+    (0x1001A, 2, "se_add"),
+    (0x1001C, 2, "se_mr"),
+    (0x1001E, 2, "se_cmp"),
+    (0x10020, 4, "e_bne"),
+    (0x10024, 2, "se_blr"),
+    (0x10026, 2, "se_li"),
+    (0x10028, 2, "se_blr"),
+    (0x1002C, 4, "e_stwu"),
+    (0x10030, 2, "se_mflr"),
+    (0x10032, 2, "se_stw"),
+    (0x10034, 4, "e_stmw"),
+    (0x10038, 2, "se_mr"),
+    (0x1003A, 4, "e_lis"),
+    (0x1003E, 4, "e_add16i"),
+    (0x10042, 4, "e_addi"),
+    (0x10046, 2, "se_mr"),
+    (0x10048, 4, "e_bl"),
+    (0x1004C, 4, "e_stwu"),
+    (0x10050, 2, "se_addi"),
+    (0x10052, 2, "se_cmpl"),
+    (0x10054, 4, "e_bne"),
+    (0x10058, 2, "se_lwz"),
+    (0x1005A, 2, "se_mtlr"),
+    (0x1005C, 4, "e_lmw"),
+    (0x10060, 2, "se_addi"),
+    (0x10062, 2, "se_blr"),
+    (0x10064, 4, "e_stwu"),
+    (0x10068, 2, "se_mflr"),
+    (0x1006A, 2, "se_stw"),
+    (0x1006C, 2, "se_li"),
+    (0x1006E, 4, "e_bl"),
+    (0x10072, 4, "e_b"),
+]
+
+
+def test_arch_info_to_processor_id_ppc_vle_little_endian():
+    """
+    Test that little endian PowerPC VLE, which Ghidra does not support, is rejected.
+    """
+    with pytest.raises(ValueError):
+        _arch_info_to_processor_id(
+            ArchInfo(
+                isa=InstructionSet.PPC,
+                endianness=Endianness.LITTLE_ENDIAN,
+                bit_width=BitWidth.BIT_32,
+                processor=None,
+                sub_isa=SubInstructionSet.PPCVLE,
+            )
+        )
+
+
+async def test_ppc_vle_elf(ofrak_context: OFRAKContext):
+    """
+    Test unpacking a PowerPC VLE ELF that has no ProgramAttributes.
+
+    This test verifies that:
+    - The PowerPC VLE sub-ISA is detected from the ELF, which Ghidra would load as plain PowerPC
+    - All instructions are disassembled, in VLE mode, as the toolchain's objdump does
+    """
+    root_resource = await ofrak_context.create_root_resource_from_file(
+        os.path.join(os.path.dirname(__file__), "assets/vle_fib.elf")
+    )
+    await root_resource.unpack_recursively()
+
+    program_attributes = root_resource.get_attributes(ProgramAttributes)
+    assert program_attributes.isa is InstructionSet.PPC
+    assert program_attributes.sub_isa is SubInstructionSet.PPCVLE
+
+    complex_blocks = await root_resource.get_descendants_as_view(
+        ComplexBlock,
+        r_filter=ResourceFilter.with_tags(ComplexBlock),
+        r_sort=ResourceSort(Addressable.VirtualAddress),
+    )
+    assert [(cb.virtual_address, cb.name) for cb in complex_blocks] == [
+        (0x10000, "fib"),
+        (0x1002C, "fill"),
+        (0x10064, "_start"),
+    ]
+
+    instructions = await root_resource.get_descendants_as_view(
+        Instruction,
+        r_filter=ResourceFilter.with_tags(Instruction),
+        r_sort=ResourceSort(Addressable.VirtualAddress),
+    )
+    assert all(instruction.mode is InstructionSetMode.VLE for instruction in instructions)
+    assert [
+        (instruction.virtual_address, instruction.size, instruction.mnemonic)
+        for instruction in instructions
+    ] == VLE_FIB_INSTRUCTIONS
+
+
+def test_ppc_vle_raw_binary():
+    """
+    Test opening a raw PowerPC VLE binary, which no Ghidra loader marks as VLE.
+
+    This test verifies that:
+    - The vle context register is set on the loaded memory before the analysis
+    - The code is disassembled as VLE
+    """
+    program_file = os.path.join(os.path.dirname(__file__), "assets", "vle_fib.bin")
+
+    with TemporaryDirectory() as tempdir:
+        # Copy the asset, as pyghidra creates its project next to the program
+        raw_program = os.path.join(tempdir, "vle_fib.bin")
+        with open(program_file, "rb") as f_in, open(raw_program, "wb") as f_out:
+            f_out.write(f_in.read())
+        with _open_program(raw_program, PPC_VLE_LANGUAGE) as flat_api:
+            from ghidra.program.model.block import BasicBlockModel
+            from ghidra.program.model.symbol import RefType
+            from java.math import BigInteger
+
+            program = flat_api.getCurrentProgram()
+            vle_register = program.getRegister("vle")
+            start_address = flat_api.toAddr(0)
+            assert (
+                program.getProgramContext()
+                .getValue(vle_register, start_address, False)
+                .equals(BigInteger.ONE)
+            )
+
+            flat_api.disassemble(start_address)
+            function = flat_api.createFunction(start_address, "fib")
+            basic_blocks = BasicBlockModel(program).getCodeBlocksContaining(
+                function.getBody(), flat_api.monitor
+            )
+            instructions = _unpack_basic_block(
+                basic_blocks.next(), flat_api, RefType, BigInteger.ONE
+            )
+
+    # The first basic block of fib, at address 0 instead of 0x10000
+    assert [
+        (instruction["virtual_address"] + 0x10000, instruction["size"], instruction["mnemonic"])
+        for instruction in instructions
+    ] == VLE_FIB_INSTRUCTIONS[:3]
+    assert all(instruction["mode"] == "vle" for instruction in instructions)
+
+
+def _clear_elf32_be_vle_flags(elf_data: bytes) -> bytes:
+    # Clear the PF_PPC_VLE and SHF_PPC_VLE flags of a 32-bit big endian ELF
+    vle_flag = 0x10000000
+    data = bytearray(elf_data)
+    e_phoff, e_shoff = struct.unpack_from(">II", data, 0x1C)
+    e_phentsize, e_phnum, e_shentsize, e_shnum = struct.unpack_from(">HHHH", data, 0x2A)
+    for flags_offset in [e_phoff + i * e_phentsize + 0x18 for i in range(e_phnum)] + [
+        e_shoff + i * e_shentsize + 0x8 for i in range(e_shnum)
+    ]:
+        (flags,) = struct.unpack_from(">I", data, flags_offset)
+        struct.pack_into(">I", data, flags_offset, flags & ~vle_flag)
+    return bytes(data)
+
+
+def test_ppc_vle_elf_without_vle_flags():
+    """
+    Test unpacking, with the PowerPC VLE language, an ELF whose sections and segments are not
+    flagged as VLE, so that Ghidra's ELF loader does not set the vle context register.
+
+    This test verifies that the vle context register is set before the analysis, which starts
+    from the ELF's entry point and symbols: else Ghidra disassembles nothing.
+    """
+    with open(os.path.join(os.path.dirname(__file__), "assets", "vle_fib.elf"), "rb") as f:
+        elf_data = _clear_elf32_be_vle_flags(f.read())
+
+    with TemporaryDirectory() as tempdir:
+        program_file = os.path.join(tempdir, "vle_fib_no_vle_flags.elf")
+        with open(program_file, "wb") as f:
+            f.write(elf_data)
+        unpack_results = unpack(program_file, False, language=PPC_VLE_LANGUAGE)
+
+    instructions = sorted(
+        (value["virtual_address"], value["size"], value["mnemonic"], value["mode"])
+        for key, value in unpack_results.items()
+        if key.startswith("instr_")
+    )
+    assert [instruction[:3] for instruction in instructions] == VLE_FIB_INSTRUCTIONS
+    assert all(instruction[3] == "vle" for instruction in instructions)
+
+
+def test_ppc_vle_custom_load():
+    """
+    Test the custom load path (memory regions instead of a file) with the PowerPC VLE language.
+
+    This test verifies that the vle context register is set on the memory regions created after
+    opening the program: Ghidra does not find functions in a raw VLE region without symbols, so
+    this checks the context of the program, as the analysis leaves it.
+    """
+    with open(os.path.join(os.path.dirname(__file__), "assets", "vle_fib.bin"), "rb") as f:
+        text = f.read()
+
+    with TemporaryDirectory() as tempdir:
+        program_file = os.path.join(tempdir, "program")
+        with open(program_file, "wb") as f:
+            f.write(b"\x00")
+        unpack(
+            program_file,
+            False,
+            language=PPC_VLE_LANGUAGE,
+            memory_regions=[{"virtual_address": 0x10000, "data": text}],
+        )
+        # unpack saved the program in the project, next to the program file
+        with pyghidra.open_program(program_file, analyze=False) as flat_api:
+            from java.math import BigInteger
+
+            program = flat_api.getCurrentProgram()
+            assert str(program.getLanguageID()) == PPC_VLE_LANGUAGE
+            vle_register = program.getRegister("vle")
+            for address in (0x10000, 0x10000 + len(text) - 1):
+                assert (
+                    program.getProgramContext()
+                    .getValue(vle_register, flat_api.toAddr(address), False)
+                    .equals(BigInteger.ONE)
+                )

@@ -3,9 +3,10 @@ All notable changes to `ofrak-pyghidra` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased 0.2.0rc7](https://github.com/redballoonsecurity/ofrak/tree/master)
+## [Unreleased 0.2.0rc8](https://github.com/redballoonsecurity/ofrak/tree/master)
 
 ### Added
+- Support PowerPC VLE: select Ghidra's VLE language for the `PPCVLE` sub-ISA, detect it in ELFs that have no `ProgramAttributes`, and set the `vle` context register before analysis when no loader set it ([#338](https://github.com/redballoonsecurity/ofrak/pull/338))
 - Add a PyGhidra custom load analyzer to allow for loading programs with a custom layout ([#677](https://github.com/redballoonsecurity/ofrak/pull/677))
 - Add detailed logging output and progress indicators to standalone analysis script ([#672](https://github.com/redballoonsecurity/ofrak/pull/672))
 

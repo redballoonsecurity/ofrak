@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import os
 import hashlib
@@ -26,6 +27,66 @@ def _parse_offset(java_object):
     return int(str(java_object.getOffsetAsBigInteger()))
 
 
+def _is_ppc_vle_language(language: Optional[str]) -> bool:
+    # Ghidra's PowerPC VLE language IDs are "PowerPC:BE:64:VLE-32addr" and
+    # "PowerPC:BE:64:VLEALT-32addr"; its ELF loader uses the same ":VLE" check.
+    return language is not None and language.startswith("PowerPC:") and ":VLE" in language
+
+
+def _set_vle_context(program, only_if_unset: bool):
+    """
+    Set the `vle` context register to 1 on the program's loaded memory, so that Ghidra decodes it
+    as PowerPC VLE. Ghidra's ELF loader already does this for the sections and segments flagged
+    as VLE when the language is a VLE one: with `only_if_unset`, the loader's per-section values
+    are kept, and the vle bit is only set if nothing set it (e.g. a raw or Intel HEX program).
+    """
+    from java.math import BigInteger
+    from ghidra.program.model.lang import RegisterValue
+
+    vle_register = program.getRegister("vle")
+    if vle_register is None:
+        raise PyGhidraComponentException(
+            f"Language {program.getLanguageID()} has no vle context register"
+        )
+    context = program.getProgramContext()
+    if only_if_unset:
+        for address_range in context.getRegisterValueAddressRanges(vle_register):
+            value = context.getValue(vle_register, address_range.getMinAddress(), False)
+            if value is not None and value.equals(BigInteger.ONE):
+                return
+    context.setDefaultDisassemblyContext(RegisterValue(vle_register, BigInteger.ONE))
+    for block in program.getMemory().getBlocks():
+        if block.isLoaded():
+            context.setValue(vle_register, block.getStart(), block.getEnd(), BigInteger.ONE)
+
+
+def _analyze_program(flat_api):
+    # Same as what pyghidra.open_program does when analyze=True
+    from ghidra.program.util import GhidraProgramUtilities
+
+    program = flat_api.getCurrentProgram()
+    if GhidraProgramUtilities.shouldAskToAnalyze(program):
+        flat_api.analyzeAll(program)
+        if hasattr(GhidraProgramUtilities, "markProgramAnalyzed"):
+            GhidraProgramUtilities.markProgramAnalyzed(program)
+        else:
+            GhidraProgramUtilities.setAnalyzedFlag(program, True)
+
+
+@contextlib.contextmanager
+def _open_program(program_file: str, language: Optional[str]):
+    """
+    Open and analyze the program, like `pyghidra.open_program`. For PowerPC VLE, the vle context
+    register must be set before the analysis, else nothing is disassembled.
+    """
+    ppc_vle = _is_ppc_vle_language(language)
+    with pyghidra.open_program(program_file, language=language, analyze=not ppc_vle) as flat_api:
+        if ppc_vle:
+            _set_vle_context(flat_api.getCurrentProgram(), only_if_unset=True)
+            _analyze_program(flat_api)
+        yield flat_api
+
+
 def unpack(
     program_file: str,
     decompiled: bool,
@@ -44,7 +105,7 @@ def unpack(
             program_file = os.path.join(tempdir, "program")
             with open(program_file, "wb") as f:
                 f.write(b"\x00")
-        with pyghidra.open_program(program_file, language=language) as flat_api:
+        with _open_program(program_file, language) as flat_api:
             LOGGER.info("Analysis completed. Caching analysis to JSON")
             # Java packages must be imported after pyghidra.start or pyghidra.open_program
             from ghidra.app.decompiler import DecompInterface, DecompileOptions
@@ -90,6 +151,8 @@ def unpack(
                         logging.warning(
                             f"Failed to create memory block at 0x{region['virtual_address']:x}: {e}"
                         )
+                if _is_ppc_vle_language(language):
+                    _set_vle_context(program, only_if_unset=False)
                 # Analyze all
                 analysis_mgr = program.getOptions("Analyzers")
                 flat_api.analyzeAll(program)
@@ -476,7 +539,7 @@ def _decompile(func, decomp_interface, task_monitor):
 
 
 def decompile_all_functions(program_file, language):
-    with pyghidra.open_program(program_file, language=language) as flat_api:
+    with _open_program(program_file, language) as flat_api:
         from ghidra.app.decompiler import DecompInterface, DecompileOptions
         from ghidra.util.task import TaskMonitor
 

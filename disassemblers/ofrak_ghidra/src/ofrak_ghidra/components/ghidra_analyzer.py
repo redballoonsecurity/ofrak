@@ -10,7 +10,14 @@ from typing import Optional, List, Dict
 from xml.etree import ElementTree
 
 from ofrak import ResourceFilter
-from ofrak.core import CodeRegion, MemoryRegion, NamedProgramSection, ProgramAttributes, Program
+from ofrak.core import (
+    CodeRegion,
+    MemoryRegion,
+    NamedProgramSection,
+    ProgramAttributes,
+    Program,
+    ElfUnpacker,
+)
 from ofrak.component.analyzer import Analyzer
 from ofrak.component.modifier import Modifier
 from ofrak.model.component_model import ComponentConfig
@@ -39,7 +46,7 @@ from ofrak_ghidra.ghidra_model import (
     GhidraCustomLoadProject,
     GhidraAutoLoadProject,
 )
-from ofrak_type import ArchInfo, InstructionSet, Endianness
+from ofrak_type import ArchInfo, InstructionSet, Endianness, SubInstructionSet
 from ofrak.core.elf.model import Elf, ElfHeader, ElfType
 
 LOGGER = logging.getLogger(__name__)
@@ -150,12 +157,18 @@ class GhidraProjectAnalyzer(Analyzer[None, GhidraProject]):
         # of the same name in the ghidra project.
         use_existing = config.use_existing if config is not None else binary_fname is not None
 
+        program_attributes = await self._get_program_attributes(resource)
+
         async with self._prepare_ghidra_project(resource, gzf, binary_fname) as (
             ghidra_project,
             full_fname,
         ):
             program_name = await self._do_ghidra_import(
-                ghidra_project, full_fname, use_existing=use_existing, use_binary_loader=False
+                ghidra_project,
+                full_fname,
+                use_existing=use_existing,
+                use_binary_loader=False,
+                pre_analyze_ppc_vle=self._is_ppc_vle(program_attributes),
             )
             await self._do_ghidra_analyze_and_serve(
                 ghidra_project,
@@ -167,6 +180,27 @@ class GhidraProjectAnalyzer(Analyzer[None, GhidraProject]):
                 ghidra_project, f"http://{GHIDRA_SERVER_HOST}:{GHIDRA_SERVER_PORT}"
             )
 
+    @staticmethod
+    async def _get_program_attributes(resource: Resource) -> Optional[ProgramAttributes]:
+        if resource.has_attributes(ProgramAttributes):
+            return resource.get_attributes(ProgramAttributes)
+        if resource.has_tag(Elf):
+            await resource.run(ElfUnpacker)
+            return await resource.analyze(ProgramAttributes)
+        LOGGER.warning(
+            f"Could not get ProgramAttributes for resource {resource.get_id().hex()} because it "
+            f"doesn't have the Elf tag."
+        )
+        return None
+
+    @staticmethod
+    def _is_ppc_vle(program_attributes: Optional[ProgramAttributes]) -> bool:
+        return (
+            program_attributes is not None
+            and program_attributes.isa == InstructionSet.PPC
+            and program_attributes.sub_isa == SubInstructionSet.PPCVLE
+        )
+
     async def _do_ghidra_import(
         self,
         ghidra_project: str,
@@ -175,6 +209,7 @@ class GhidraProjectAnalyzer(Analyzer[None, GhidraProject]):
         use_binary_loader: bool,
         processor: Optional[ArchInfo] = None,
         blocks: Optional[List[MemoryRegion]] = None,
+        pre_analyze_ppc_vle: bool = False,
     ):
         args = [
             ghidra_project,
@@ -200,6 +235,12 @@ class GhidraProjectAnalyzer(Analyzer[None, GhidraProject]):
             args.extend(["-scriptPath", (";".join(self._script_directories))])
             args.extend(["-preScript", "CreateMemoryBlocks.java"])
             args.extend(await self._build_create_memory_args(blocks))
+
+        if pre_analyze_ppc_vle:
+            # Ghidra does not detect PPC VLE from the ELF: set the VLE language and the vle context
+            # register before analysis.
+            args.extend(["-scriptPath", (";".join(self._script_directories))])
+            args.extend(["-preScript", "PreAnalyzePPCVLE.java"])
 
         cmd_str = " ".join([GHIDRA_HEADLESS_EXEC] + args)
         LOGGER.debug(f"Running command: {cmd_str}")
